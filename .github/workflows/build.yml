@@ -1,10 +1,8 @@
 
-name: OS StatusBar - Build APK
+name: OS StatusBar - Auto Build APK
 
 on:
   push:
-    branches: [main, master]
-  pull_request:
     branches: [main, master]
   workflow_dispatch:
 
@@ -12,16 +10,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: osstatusbar-${{ github.ref }}
+  group: osstatusbar-build
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build OS StatusBar APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Source
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java 17
@@ -35,30 +33,58 @@ jobs:
         with:
           gradle-version: '8.5'
 
-      - name: Detect Project Directory
+      - name: Extract Project ZIP
         shell: bash
         run: |
-          if [ -f "settings.gradle.kts" ] || [ -f "settings.gradle" ]; then
-            PROJECT_DIR="."
-          elif [ -f "OsStatusBar/settings.gradle.kts" ] || [ -f "OsStatusBar/settings.gradle" ]; then
-            PROJECT_DIR="OsStatusBar"
-          else
-            echo "ERROR: Gradle settings file not found!"
-            find . -maxdepth 4 -name "settings.gradle*" -print
+          mkdir -p extracted
+
+          ZIP_FILE=$(find . -maxdepth 2 -type f \
+            -iname 'OsStatusBar.zip' \
+            -not -path './.git/*' \
+            -print -quit)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "OsStatusBar.zip not found!"
+            exit 1
+          fi
+
+          echo "Found: $ZIP_FILE"
+          unzip -q "$ZIP_FILE" -d extracted
+
+      - name: Detect Gradle Project
+        shell: bash
+        run: |
+          GRADLE_FILE=$(find extracted \
+            -type f \
+            \( -name settings.gradle.kts -o -name settings.gradle \) \
+            -print -quit)
+
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "Gradle settings not found!"
+            find extracted -maxdepth 5 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && \
+             [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "Android app module not found!"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found in: $PROJECT_DIR"
+          echo "Project: $PROJECT_DIR"
 
       - name: Build Debug APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle -p "$PROJECT_DIR" :app:assembleDebug \
+            --no-daemon --stacktrace
 
-      - name: Upload Debug APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OsStatusBar-debug-apk
+          name: OsStatusBar-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
