@@ -1,5 +1,5 @@
 
-name: OS StatusBar Build
+name: OS StatusBar - Build APK
 
 on:
   push:
@@ -35,19 +35,36 @@ jobs:
         with:
           gradle-version: '8.5'
 
-      - name: Check Android SDK
+      - name: Detect Project Directory
+        shell: bash
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls -la "$ANDROID_HOME"
+          if [ -f "settings.gradle.kts" ] || [ -f "settings.gradle" ]; then
+            PROJECT_DIR="."
+          elif [ -f "OsStatusBar/settings.gradle.kts" ] || [ -f "OsStatusBar/settings.gradle" ]; then
+            PROJECT_DIR="OsStatusBar"
+          else
+            echo "ERROR: Gradle settings file not found!"
+            find . -maxdepth 4 -name "settings.gradle*" -print
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found in: $PROJECT_DIR"
 
       - name: Build Debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: OsStatusBar-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Build Summary
+        if: success()
+        run: |
+          echo "## OS StatusBar Build Successful" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK successfully generated!" >> "$GITHUB_STEP_SUMMARY"
